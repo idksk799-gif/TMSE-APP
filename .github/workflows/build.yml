@@ -1,13 +1,15 @@
 name: Build APK
 on:
   push:
+    paths-ignore:
+      - 'library/**'
   workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -q "TMSE-android-project (1).zip" -d proj
+      - run: unzip -q "$(ls TMSE-app-v*.zip | sort -V | tail -1)" -d proj
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
