@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'library/**'
+      - 'videos/**'
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,27 +14,32 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Build manifest
+      - name: Build manifests
         run: |
           python3 - <<'EOF'
           import os, json, subprocess, re
-          os.makedirs('library', exist_ok=True)
-          items = []
-          for f in sorted(os.listdir('library')):
-              if not f.lower().endswith('.pdf'):
-                  continue
-              p = os.path.join('library', f)
-              out = subprocess.check_output(['git', 'log', '-1', '--format=%ct', '--', p]).strip()
-              t = int(out or 0)
-              size = os.path.getsize(p)
-              title = re.sub(r'[_]+', ' ', os.path.splitext(f)[0]).strip()
-              items.append({'title': title, 'file': f, 'size': size, 'info': '%.1f MB' % (size / 1048576), 't': t})
-          items.sort(key=lambda x: -x['t'])
-          json.dump(items, open('library/manifest.json', 'w'), indent=1)
+
+          def build(folder, exts):
+              os.makedirs(folder, exist_ok=True)
+              items = []
+              for f in sorted(os.listdir(folder)):
+                  if not f.lower().endswith(exts):
+                      continue
+                  p = os.path.join(folder, f)
+                  out = subprocess.check_output(['git', 'log', '-1', '--format=%ct', '--', p]).strip()
+                  t = int(out or 0)
+                  size = os.path.getsize(p)
+                  title = re.sub(r'[_]+', ' ', os.path.splitext(f)[0]).strip()
+                  items.append({'title': title, 'file': f, 'size': size, 'info': '%.1f MB' % (size / 1048576), 't': t})
+              items.sort(key=lambda x: -x['t'])
+              json.dump(items, open(os.path.join(folder, 'manifest.json'), 'w'), indent=1)
+
+          build('library', ('.pdf',))
+          build('videos', ('.mp4', '.webm', '.mkv', '.mov'))
           EOF
       - name: Commit list
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add library/manifest.json
+          git add library/manifest.json videos/manifest.json
           git diff --cached --quiet || (git commit -m "Update library list" && git push)
