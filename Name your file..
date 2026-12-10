@@ -1,0 +1,48 @@
+name: Process new videos
+on:
+  push:
+    paths:
+      - 'incoming/**'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg
+      - name: Process files
+        run: |
+          mkdir -p videos library incoming
+          CH="highpass=f=70,equalizer=f=250:t=q:w=1:g=-2,equalizer=f=3000:t=q:w=1.2:g=3.5,equalizer=f=5500:t=q:w=1:g=3,acompressor=threshold=-24dB:ratio=3:attack=10:release=120:makeup=2"
+          shopt -s nullglob nocaseglob
+          for f in incoming/*.mp4 incoming/*.mov TMSE_Episode*.mp4 TMSE_BookGuide*.mp4; do
+            b=$(basename "$f")
+            n="${b%.*}"
+            if ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$f" | grep -q .; then
+              ffmpeg -y -i "$f" -map 0:v:0 -map 0:a:0 -c:v copy -af "aformat=channel_layouts=mono,$CH,loudnorm=I=-15.5:TP=-2:LRA=11,aresample=44100" -ac 1 -c:a aac -b:a 128k -movflags +faststart "videos/$n.mp4"
+            else
+              cp "$f" "videos/$n.mp4"
+            fi
+            git rm -q "$f"
+          done
+          for f in incoming/*.pdf TMSE_BookGuide*.pdf; do
+            git mv "$f" "library/$(basename "$f")"
+          done
+      - name: Commit and refresh list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A videos library incoming
+          if ! git diff --cached --quiet; then
+            git commit -m "Process new videos"
+            git push
+            gh workflow run library.yml
+          fi
